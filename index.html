@@ -422,6 +422,7 @@ function closeDlg(){$('#dlg').classList.remove('on')}
 async function withBusy(msg,fn){dialog(`<h2 style="font-size:24px">${esc(msg)}</h2><div style="height:10px;background:var(--bg2);border-radius:9px;overflow:hidden"><div id="busyBar" style="height:100%;width:0;background:var(--c1)"></div></div>`);try{return await fn(p=>{const b=$('#busyBar');if(b)b.style.width=Math.round(p*100)+'%'})}finally{closeDlg()}}
 function ask(title,text,btns){return new Promise(res=>{const box=dialog(`<h2 style="font-size:24px">${esc(title)}</h2><p style="margin:0">${esc(text)}</p>`+btns.map((b,i)=>`<button data-i="${i}" class="${b[1]||''}">${esc(b[0])}</button>`).join(''));box.querySelectorAll('[data-i]').forEach(x=>x.onclick=()=>{closeDlg();res(+x.dataset.i)})})}
 
+let playBusy=false;
 async function songFor(lv){
  if(lv.demo)return(await withBusy('Przygotowuję utwór…',makeDemo)).buf;
  const k=songKey(lv.song.name,lv.song.dur);const cached=await idb.get(k);
@@ -446,7 +447,7 @@ async function renderList(){
  if(curTab==='mine'){$('#listT').textContent='Moje poziomy';const m=Object.values(mine()).sort((a,b)=>(b.saved||0)-(a.saved||0));
   if(!m.length){lv.innerHTML=`<div class="drop" style="grid-column:1/-1"><p>Nie masz jeszcze poziomów.</p><button class="yel" id="mkFirst">Stwórz pierwszy</button></div>`;$('#mkFirst').onclick=newLevel;return}
   lv.innerHTML=m.map(l=>card(l,`<button class="pri" data-p="${esc(l.id)}">Graj</button><button data-e="${esc(l.id)}">Edytuj</button><button data-d="${esc(l.id)}" aria-label="Usuń">✕</button>`)).join('');
-  lv.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{const l=toV2(mine()[b.dataset.p]);const buf=await songFor(l);if(buf)startGame(l,buf,{back:'list'})});
+  lv.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{if(playBusy)return;playBusy=true;try{const l=toV2(mine()[b.dataset.p]);const buf=await songFor(l);if(buf)startGame(l,buf,{back:'list'})}finally{playBusy=false}});
   lv.querySelectorAll('[data-e]').forEach(b=>b.onclick=async()=>{const l=toV2(mine()[b.dataset.e]);const buf=await songFor(l);if(buf)openEditor(l,buf,null)});
   lv.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(await ask('Usunąć poziom?','Tego nie da się cofnąć.',[['Usuń','pri'],['Anuluj']])===0){delMine(b.dataset.d);renderList()}});return}
  $('#listT').textContent='Poziomy graczy';note.textContent='Ładuję…';
@@ -457,7 +458,7 @@ async function renderList(){
  note.textContent=ls.length?(db.audio?'Utwory pobierają się razem z poziomem.':'Do każdego poziomu wgrywasz ten sam utwór u siebie. Gra zapamięta go na następny raz.'):'Nikt jeszcze nic nie udostępnił. Bądź pierwszy: Stwórz poziom → Udostępnij graczom.';
  lv.innerHTML=ls.map((l,i)=>card(l,`<button class="pri" data-c="${i}">Graj</button><button data-cc="${i}">Kopiuj do edytora</button>`)).join('');
  const full=l=>Object.assign(sanit({...l.raw,id:l.id},l.packed),{audio:l.audio});
- lv.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{const l=full(ls[+b.dataset.c]);const buf=await songFor(l);if(buf)startGame(l,buf,{back:'list',online:true})});
+ lv.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{if(playBusy)return;playBusy=true;try{const l=full(ls[+b.dataset.c]);const buf=await songFor(l);if(buf)startGame(l,buf,{back:'list',online:true})}finally{playBusy=false}});
  lv.querySelectorAll('[data-cc]').forEach(b=>b.onclick=async()=>{const l=full(ls[+b.dataset.cc]);const buf=await songFor(l);if(!buf)return;l.id=uid();l.title+=' (remiks)';l.author=S.name||'Ja';openEditor(l,buf,null)});
 }
 $('#importB').onclick=()=>{dialog(`<h2 style="font-size:24px">Wklej kod poziomu</h2><textarea id="impT" placeholder="PULS2:…"></textarea><button class="pri" id="impOk">Dodaj do moich</button><button id="impNo">Anuluj</button>`);$('#impNo').onclick=closeDlg;$('#impOk').onclick=()=>{try{const l=fromCode($('#impT').value);l.saved=Date.now();saveMine(l);closeDlg();toast('Dodano: '+l.title);openList('mine')}catch(e){toast(e.message||'Zły kod')}}};
@@ -481,7 +482,7 @@ const gCv=$('#gCv'),gx=gCv.getContext('2d');let G=null,gRaf=0;
 const JW={p:45,g:90,d:135};
 const DRIFT=.14,DRIFT_BEATS=8;
 function startGame(lv,buf,opt={}){
- ac();cancelAnimationFrame(gRaf);toV2(lv);
+ ac();cancelAnimationFrame(gRaf);if(G&&G.src){try{G.src.stop()}catch(e){}}stopMenuMusic();toV2(lv);
  const startAt=opt.startAt||0,mir=S.mirror;
  const notes=lv.notes.map(n=>{let x=n[1],e=n[4];if(mir){x=1-x;e=n[2]===1?1-e:n[2]===2?-e:e}return{t:n[0],x,ty:n[2],len:n[3]||0,e,st:0,dx:0,dxc:0}}).filter(n=>n.t>=startAt-5).sort((a,b)=>a.t-b.t);
  if(!notes.length){toast('Ten poziom nie ma jeszcze nut');return}
